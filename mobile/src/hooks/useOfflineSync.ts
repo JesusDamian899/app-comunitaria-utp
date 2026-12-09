@@ -159,9 +159,11 @@ export const useOfflineSync = () => {
     }
   };
 
-  const syncOfflineData = useCallback(async () => {
-    if (!isOnline || offlineQueue.length === 0 || !supabase) return;
+  const syncOfflineData = useCallback(async (onlineOverride?: boolean): Promise<number> => {
+    const canSync = typeof onlineOverride === 'boolean' ? onlineOverride : isOnline;
+    if (!canSync || !supabase) return 0;
 
+    let syncedCount = 0;
     try {
       const database = await getDatabase();
       const rows = await database.getAllAsync<{ id: string; payload: string }>(
@@ -176,9 +178,26 @@ export const useOfflineSync = () => {
           continue;
         }
 
-        const coords = report.coordinates as { latitude: number; longitude: number } | undefined;
-        const lat = coords?.latitude ?? -11.8675;
-        const lon = coords?.longitude ?? -77.0754;
+        // Solo reportes de emergencia / seguridad se sincronizan con alertas_emergencia
+        const reportType = String(report.type || '').toUpperCase();
+        if (reportType && !['RESCUE', 'SAFE', 'SOS', 'ALERTA'].includes(reportType)) {
+          await database.runAsync(`DELETE FROM ${DATABASE_TABLE} WHERE id = ?`, row.id);
+          continue;
+        }
+
+        const coords = report.coordinates as { latitude?: number; longitude?: number } | undefined;
+        const lat =
+          typeof report.latitude === 'number'
+            ? report.latitude
+            : typeof coords?.latitude === 'number'
+            ? coords.latitude
+            : -11.8675;
+        const lon =
+          typeof report.longitude === 'number'
+            ? report.longitude
+            : typeof coords?.longitude === 'number'
+            ? coords.longitude
+            : -77.0754;
         const pointWkt = `SRID=4326;POINT(${lon} ${lat})`;
 
         const userIdStr = typeof report.userId === 'string' ? report.userId : '';
@@ -187,13 +206,14 @@ export const useOfflineSync = () => {
         const { error } = await supabase.from('alertas_emergencia').insert({
           vecino_id: isUuid ? userIdStr : null,
           tipo_emergencia: String(report.incident || report.type || 'ALERTA'),
-          gravedad: String(report.status || 'alta'),
+          gravedad: reportType === 'SAFE' ? 'BAJA' : String(report.status || 'CRITICA'),
           ubicacion: pointWkt,
         });
 
         // Solo si Supabase confirmó el guardado con éxito lo retiramos de SQLite
         if (!error) {
           await database.runAsync(`DELETE FROM ${DATABASE_TABLE} WHERE id = ?`, row.id);
+          syncedCount += 1;
         } else {
           console.warn('Aviso sincronización SOS (mantenido en SQLite):', error.message);
         }
@@ -203,7 +223,8 @@ export const useOfflineSync = () => {
     } catch (err) {
       console.warn('Error en syncOfflineData (reportes preservados localmente):', err);
     }
-  }, [isOnline, offlineQueue]);
+    return syncedCount;
+  }, [isOnline]);
 
   return {
     isOnline,

@@ -6,7 +6,6 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "newArchEnabled": false,
     "ios": {
       "supportsTablet": true
     },
@@ -25,7 +24,9 @@
     },
     "plugins": [
       "expo-sqlite",
-      "expo-location"
+      "expo-location",
+      "expo-font",
+      "expo-status-bar"
     ],
     "extra": {
       "eas": {

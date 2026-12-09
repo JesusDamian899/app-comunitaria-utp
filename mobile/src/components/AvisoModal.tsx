@@ -10,7 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { useAuth } from './AuthGuard';
 
@@ -32,7 +32,8 @@ export const AvisoModal = () => {
   const applyPreset = (preset: typeof AVISO_PRESETS[0]) => {
     setTitle(preset.title);
     setDescription(preset.desc);
-    setCategory(preset.label.split(' ')[1] || 'Comunicado');
+    const cleanCategory = preset.label.replace(/^[^\s]+\s*/, '').trim();
+    setCategory(cleanCategory || 'Comunicado Vecinal');
     showToast(`Plantilla "${preset.label}" cargada en 1 clic`);
   };
 
@@ -43,6 +44,7 @@ export const AvisoModal = () => {
     }
 
     addCustomAviso({
+      authorId: currentUser.id,
       authorName: currentUser.name,
       authorRole: currentUser.role,
       category,
@@ -54,6 +56,7 @@ export const AvisoModal = () => {
     closeAvisoModal();
     setTitle('');
     setDescription('');
+    setCategory('Comunicado Vecinal');
   };
 
   return (
@@ -70,7 +73,7 @@ export const AvisoModal = () => {
               </View>
               <View>
                 <Text style={styles.headerTitle}>Publicar Aviso Vecinal</Text>
-                <Text style={styles.headerSubtitle}>Urbanización Las Palmeras</Text>
+                <Text style={styles.headerSubtitle}>{currentUser.urbanizacion}</Text>
               </View>
             </View>
             <TouchableOpacity onPress={closeAvisoModal} style={styles.closeBtn}>

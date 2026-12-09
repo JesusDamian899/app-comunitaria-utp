@@ -92,36 +92,48 @@ export const SosModal = () => {
       const incidentLabel = incidentObj ? incidentObj.label : 'Urgencia vecinal';
       const reportId = `rescue-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-      // 2. Guardar SIEMPRE en SQLite local para resiliencia offline garantizada
-      await saveToOfflineQueue({
-        id: reportId,
-        type: 'RESCUE',
-        incident: incidentLabel,
-        author: currentUser.name,
-        address: `${currentUser.calle} ${currentUser.numero}`,
-        latitude: lat,
-        longitude: lon,
-        timestamp: Date.now(),
-      });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        currentUser.id
+      );
 
-      // 3. Si está en línea, insertar en la tabla real alertas_emergencia de Supabase
+      // 2. Si está en línea, intentar insertar directamente en Supabase PostGIS
+      let syncedOnline = false;
       if (isNetworkOnline && supabase) {
-        await supabase.from('alertas_emergencia').insert({
-          vecino_id: currentUser.id !== 'usr-1' ? currentUser.id : null,
+        const { error } = await supabase.from('alertas_emergencia').insert({
+          vecino_id: isUuid ? currentUser.id : null,
           tipo_emergencia: incidentLabel,
           gravedad: 'CRITICA',
           ubicacion: `SRID=4326;POINT(${lon} ${lat})`,
         });
+        if (!error) {
+          syncedOnline = true;
+        }
       }
 
-      setActiveReportId(reportId);
+      // 3. Si está offline o falló la nube, guardar en cola SQLite local para sincronizar luego
+      if (!syncedOnline) {
+        await saveToOfflineQueue({
+          id: reportId,
+          type: 'RESCUE',
+          incident: incidentLabel,
+          userId: currentUser.id,
+          author: currentUser.name,
+          address: `${currentUser.calle} ${currentUser.numero}`,
+          latitude: lat,
+          longitude: lon,
+          status: 'CRITICA',
+          timestamp: Date.now(),
+        });
+      }
+
+      setActiveReportId(syncedOnline ? null : reportId);
       toggleSosAlert();
       showToast(
-        isNetworkOnline
+        syncedOnline
           ? '🚨 ¡Alerta enviada a Central y brigadistas cercanos!'
-          : '📡 Guardado en SQLite local (se sincronizará al conectar)'
+          : '📡 Guardado en SQLite local (se sincronizará automáticamente al conectar)'
       );
-    } catch (e: any) {
+    } catch {
       showToast('Alerta despachada en modo de respaldo.');
       toggleSosAlert();
     } finally {
@@ -144,7 +156,7 @@ export const SosModal = () => {
               </View>
               <View>
                 <Text style={styles.headerTitle}>Central de Emergencia SOS</Text>
-                <Text style={styles.headerSubtitle}>Urb. Las Palmeras • Asistencia Rápida</Text>
+                <Text style={styles.headerSubtitle}>{currentUser.urbanizacion} • Asistencia Rápida</Text>
               </View>
             </View>
             <TouchableOpacity onPress={closeSos} style={styles.closeButton} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
@@ -207,13 +219,17 @@ export const SosModal = () => {
                     <Text style={styles.panicButtonText}>
                       {isSosAlertSent
                         ? 'CANCELAR ALERTA'
-                        : 'GUARDAR ALERTA DE RESCATE'}
+                        : isNetworkOnline
+                        ? 'ENVIAR ALERTA DE RESCATE'
+                        : 'GUARDAR ALERTA OFFLINE'}
                     </Text>
                     <Text style={styles.panicSubtext}>
                       {isSosAlertSent
-                        ? 'Guardada localmente; pendiente de sincronización'
+                        ? activeReportId
+                          ? 'Guardada en SQLite local; pendiente de sincronización'
+                          : 'Alerta activa y despachada a Central Comunitaria'
                         : selectedIncident
-                          ? 'Se guardará el motivo y tu ubicación'
+                          ? 'Se registrará el motivo y tu ubicación GPS'
                           : 'Elige una opción para continuar'}
                     </Text>
                   </>

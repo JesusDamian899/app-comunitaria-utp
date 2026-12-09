@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View, LayoutChangeEvent } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Rect, Circle as SvgCircle, Line, G, Text as SvgText } from 'react-native-svg';
-import { CURRENT_USER } from '../mock/data';
 import { useApp } from '../context/AppContext';
+import { useAuth } from './AuthGuard';
 
 // Puntos georreferenciados para el DÍA A DÍA (Economía Local y Cadena de Favores)
 const COMMUNITY_ITEMS = [
@@ -69,11 +69,17 @@ const TYPE_COLORS: Record<string, string> = {
 
 export const CrisisMap = () => {
   const { isCrisisRealActive, toggleCrisisRealMode, customServices, customFavores } = useApp();
+  const { currentUser } = useAuth();
   const [activeFilter, setActiveFilter] = useState<string>('all');
   const [selectedItem, setSelectedItem] = useState<AnyMapItem | null>(null);
   const [mapSize, setMapSize] = useState({ width: 340, height: 230 });
 
-  const canViewVulnerableLocations = CURRENT_USER.role === 'Junta Vecinal';
+  useEffect(() => {
+    setActiveFilter('all');
+    setSelectedItem(null);
+  }, [isCrisisRealActive]);
+
+  const canViewVulnerableLocations = currentUser.role === 'Junta Vecinal';
 
   // Convertir servicios y favores publicados dinámicamente en pines interactivos
   const dynamicServiceItems: AnyMapItem[] = (customServices || []).map((s, idx) => ({
@@ -119,10 +125,13 @@ export const CrisisMap = () => {
   const visibleClusters = visibleItems.filter((i) => i.type === 'cluster');
 
   const currentLabels = isCrisisRealActive ? CRISIS_LABELS : COMMUNITY_LABELS;
+  const visibleLabelKeys = Object.keys(currentLabels).filter(
+    (key) => canViewVulnerableLocations || key !== 'vulnerable'
+  );
 
   const filters: { type: string; label: string; count?: number }[] = [
     { type: 'all', label: 'Todos' },
-    ...Object.keys(currentLabels).map((key) => ({
+    ...visibleLabelKeys.map((key) => ({
       type: key,
       label: currentLabels[key],
       count: allItems.filter((i) => i.type === key).length,
@@ -370,7 +379,7 @@ export const CrisisMap = () => {
 
       {/* Leyenda interactiva */}
       <View style={styles.legend}>
-        {Object.keys(currentLabels).map((type) => (
+        {visibleLabelKeys.map((type) => (
           <View key={type} style={styles.legendItem}>
             <View style={[styles.legendDot, { backgroundColor: TYPE_COLORS[type] }]} />
             <Text style={styles.legendText}>{currentLabels[type]}</Text>

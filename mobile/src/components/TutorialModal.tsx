@@ -6,8 +6,7 @@ import {
   Modal,
   TouchableOpacity,
   Animated,
-  Dimensions,
-  Platform,
+  useWindowDimensions,
   Easing,
 } from 'react-native';
 import Svg, { Defs, Mask, Rect, Circle } from 'react-native-svg';
@@ -20,8 +19,6 @@ interface TutorialModalProps {
   onClose: () => void;
 }
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-
 interface TourStep {
   id: string;
   badge: string;
@@ -33,7 +30,11 @@ interface TourStep {
   pointerEmoji: string;
   pointerPlacement: 'above-target' | 'below-target' | 'above-sos';
   cardPlacement: 'below' | 'above';
-  getFallbackLayout: (insets: { top: number; bottom: number }) => TutorialTargetLayout;
+  getFallbackLayout: (
+    insets: { top: number; bottom: number },
+    screenWidth: number,
+    screenHeight: number
+  ) => TutorialTargetLayout;
 }
 
 const TOUR_STEPS: TourStep[] = [
@@ -49,12 +50,12 @@ const TOUR_STEPS: TourStep[] = [
     pointerEmoji: '👆',
     pointerPlacement: 'below-target',
     cardPlacement: 'below',
-    getFallbackLayout: (insets) => {
+    getFallbackLayout: (insets, screenWidth) => {
       const topPadding = Math.max(insets.top, 10) + 6;
       return {
         x: 14,
         y: topPadding + 52,
-        width: SCREEN_WIDTH * 0.64,
+        width: screenWidth * 0.64,
         height: 38,
         borderRadius: 10,
         shape: 'rect',
@@ -73,12 +74,12 @@ const TOUR_STEPS: TourStep[] = [
     pointerEmoji: '👇',
     pointerPlacement: 'above-target',
     cardPlacement: 'above',
-    getFallbackLayout: (insets) => {
-      const tabWidth = SCREEN_WIDTH / 5;
+    getFallbackLayout: (insets, screenWidth, screenHeight) => {
+      const tabWidth = screenWidth / 5;
       const bottomPadding = insets.bottom > 0 ? insets.bottom : 8;
       return {
         x: tabWidth * 1 + 2,
-        y: SCREEN_HEIGHT - bottomPadding - 48,
+        y: screenHeight - bottomPadding - 48,
         width: tabWidth - 4,
         height: 52,
         borderRadius: 14,
@@ -98,12 +99,12 @@ const TOUR_STEPS: TourStep[] = [
     pointerEmoji: '👇',
     pointerPlacement: 'above-target',
     cardPlacement: 'above',
-    getFallbackLayout: (insets) => {
-      const tabWidth = SCREEN_WIDTH / 5;
+    getFallbackLayout: (insets, screenWidth, screenHeight) => {
+      const tabWidth = screenWidth / 5;
       const bottomPadding = insets.bottom > 0 ? insets.bottom : 8;
       return {
         x: tabWidth * 2 + 2,
-        y: SCREEN_HEIGHT - bottomPadding - 48,
+        y: screenHeight - bottomPadding - 48,
         width: tabWidth - 4,
         height: 52,
         borderRadius: 14,
@@ -123,12 +124,12 @@ const TOUR_STEPS: TourStep[] = [
     pointerEmoji: '👇',
     pointerPlacement: 'above-target',
     cardPlacement: 'above',
-    getFallbackLayout: (insets) => {
-      const tabWidth = SCREEN_WIDTH / 5;
+    getFallbackLayout: (insets, screenWidth, screenHeight) => {
+      const tabWidth = screenWidth / 5;
       const bottomPadding = insets.bottom > 0 ? insets.bottom : 8;
       return {
         x: tabWidth * 3 + 2,
-        y: SCREEN_HEIGHT - bottomPadding - 48,
+        y: screenHeight - bottomPadding - 48,
         width: tabWidth - 4,
         height: 52,
         borderRadius: 14,
@@ -148,12 +149,12 @@ const TOUR_STEPS: TourStep[] = [
     pointerEmoji: '👇',
     pointerPlacement: 'above-sos',
     cardPlacement: 'above',
-    getFallbackLayout: (insets) => {
+    getFallbackLayout: (insets, screenWidth, screenHeight) => {
       const bottomPadding = insets.bottom > 0 ? insets.bottom : 8;
       const bottomPosition = bottomPadding + 66;
       return {
-        x: SCREEN_WIDTH - 18 - 58,
-        y: SCREEN_HEIGHT - bottomPosition - 58,
+        x: screenWidth - 18 - 58,
+        y: screenHeight - bottomPosition - 58,
         width: 58,
         height: 58,
         borderRadius: 29,
@@ -165,6 +166,7 @@ const TOUR_STEPS: TourStep[] = [
 
 export const TutorialModal = ({ visible, onClose }: TutorialModalProps) => {
   const insets = useSafeAreaInsets();
+  const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = useWindowDimensions();
   const { tutorialTargets } = useApp();
   const [currentStepIdx, setCurrentStepIdx] = useState(0);
 
@@ -264,9 +266,10 @@ export const TutorialModal = ({ visible, onClose }: TutorialModalProps) => {
 
   // Obtener dimensiones reales del target (prioriza la medición nativa en ventana)
   const measured = tutorialTargets[step.id];
-  const target: TutorialTargetLayout = measured && measured.width > 0 && measured.height > 0
-    ? measured
-    : step.getFallbackLayout(insets);
+  const target: TutorialTargetLayout =
+    measured && measured.width > 0 && measured.height > 0
+      ? measured
+      : step.getFallbackLayout(insets, SCREEN_WIDTH, SCREEN_HEIGHT);
 
   const isCircle = target.shape === 'circle';
   const circleRadius = isCircle ? Math.max(target.width, target.height) / 2 + 3 : 0;

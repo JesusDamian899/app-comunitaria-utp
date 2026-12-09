@@ -25,7 +25,6 @@ import { CommunityBadge } from '../components/CommunityBadge';
 import { useApp } from '../context/AppContext';
 import { useAuth, getCommunityStatusLevel } from '../components/AuthGuard';
 import { supabase } from '../lib/supabaseClient';
-import { useOfflineSync } from '../hooks/useOfflineSync';
 import {
   saveLocalFavorToSQLite,
   getLocalFavoresFromSQLite,
@@ -36,6 +35,19 @@ import {
 } from '../lib/sqliteDatabase';
 
 export type SolidaridadFilterType = 'todos' | SolidaridadCategory | 'emergencia';
+
+const getIconForCategory = (cat: SolidaridadCategory): SolidaridadFavor['iconName'] => {
+  switch (cat) {
+    case 'donacion':
+      return 'gift';
+    case 'acompanamiento':
+      return 'users';
+    case 'intercambio_habilidades':
+      return 'sparkles';
+    default:
+      return 'wrench';
+  }
+};
 
 const CATEGORIES_NORMAL: { id: SolidaridadFilterType; label: string; icon: string }[] = [
   { id: 'todos', label: 'Todos', icon: 'apps' },
@@ -68,9 +80,16 @@ const PRESETS_CRISIS = [
 ];
 
 export const SolidaridadScreen = () => {
-  const { showToast, isCrisisRealActive, proximityRadius, isNetworkOnline, addCustomFavor } = useApp();
+  const {
+    showToast,
+    isCrisisRealActive,
+    proximityRadius,
+    isNetworkOnline,
+    addCustomFavor,
+    updateCustomFavor,
+    removeCustomFavor,
+  } = useApp();
   const { currentUser, addFavorCompleted } = useAuth();
-  const { saveToOfflineQueue } = useOfflineSync();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<SolidaridadFilterType>('todos');
@@ -104,7 +123,7 @@ export const SolidaridadScreen = () => {
       // 1. Carga offline desde SQLite
       try {
         const localSaved = (await getLocalFavoresFromSQLite()).filter((s) => !deletedIds.has(s.id));
-        if (localSaved && localSaved.length > 0 && isMounted) {
+        if (isMounted) {
           setFavores((prev) => {
             const rawList = [...localSaved, ...prev];
             const unique: SolidaridadFavor[] = [];
@@ -129,25 +148,35 @@ export const SolidaridadScreen = () => {
       // 2. Consulta remota en Supabase
       if (supabase) {
         try {
-          const { data } = await supabase.from('muro_solidario').select('*');
+          const { data } = await supabase
+            .from('muro_solidario')
+            .select('*, perfiles!muro_solidario_vecino_id_fkey(nombre, telefono, avatar_url, favores_realizados)');
           if (data && data.length > 0 && isMounted) {
             const dbFavores: SolidaridadFavor[] = data
               .filter((d: any) => !deletedIds.has(d.id))
-              .map((d: any) => ({
-                id: d.id,
-                type: d.tipo_solicitud || 'prestamo',
-                categoria: d.tipo_solicitud || 'prestamo',
-                badgeTag: d.tipo_solicitud ? d.tipo_solicitud.toUpperCase() : 'SOLIDARIDAD',
-                badgeTime: 'En línea',
-                title: d.titulo || 'Apoyo Comunitario',
-                description: d.descripcion,
-                ownerName: 'Vecino Residente',
-                location: d.direccion_referencia || 'Calle Los Sauces 310',
-                actionButtonText: 'Pedir apoyo',
-                iconName: 'wrench',
-                estado: d.estado || 'disponible',
-                donorBadgeLevel: 'plata',
-              }));
+              .map((d: any) => {
+                const perfil = Array.isArray(d.perfiles) ? d.perfiles[0] : d.perfiles;
+                const cat = (d.tipo_solicitud || 'prestamo') as SolidaridadCategory;
+                const ownerName = perfil?.nombre || 'Vecino Residente';
+                return {
+                  id: d.id,
+                  ownerId: d.vecino_id || undefined,
+                  type: cat,
+                  categoria: cat,
+                  badgeTag: d.tipo_solicitud ? d.tipo_solicitud.toUpperCase() : 'SOLIDARIDAD',
+                  badgeTime: 'En línea',
+                  title: d.titulo || 'Apoyo Comunitario',
+                  description: d.descripcion,
+                  ownerName,
+                  ownerAvatarUrl: perfil?.avatar_url || undefined,
+                  phone: perfil?.telefono || undefined,
+                  location: d.direccion_referencia || 'Calle Los Sauces 310',
+                  actionButtonText: 'Pedir apoyo',
+                  iconName: getIconForCategory(cat),
+                  estado: d.estado || 'disponible',
+                  donorBadgeLevel: getCommunityStatusLevel(perfil?.favores_realizados ?? 5),
+                };
+              });
 
             setFavores((prev) => {
               const rawList = [...dbFavores, ...prev];
@@ -193,17 +222,18 @@ export const SolidaridadScreen = () => {
         f.ownerName.toLowerCase().includes(q) ||
         f.location.toLowerCase().includes(q);
 
-      // Filtro por radios de proximidad (500m Sector 2, 2km Sector 1 y 2, 5km Todos)
+      // Filtro por radios de proximidad (siempre incluye publicaciones propias del vecino a 0m)
       let matchesRadius = true;
-      if (proximityRadius === 500) {
+      const isMine = f.ownerId === currentUser.id || f.ownerName === currentUser.name;
+      if (proximityRadius === 500 && !isMine) {
         matchesRadius = f.location.includes('Sector 2') || f.location.includes('Sauces');
-      } else if (proximityRadius === 2000) {
+      } else if (proximityRadius === 2000 && !isMine) {
         matchesRadius = !f.location.includes('Sector 3');
       }
 
       return matchesCat && matchesQ && matchesRadius;
     });
-  }, [favores, searchQuery, selectedCategory, proximityRadius]);
+  }, [favores, searchQuery, selectedCategory, proximityRadius, currentUser.id, currentUser.name]);
 
   const handleOpenWhatsapp = (favor: SolidaridadFavor) => {
     const phone = favor.phone || '998765432';
@@ -228,8 +258,9 @@ export const SolidaridadScreen = () => {
     addFavorCompleted();
     updateFavorStatusInSQLite(favor.id, 'recibido');
 
-    // Actualización real en Supabase si no es id local ficticio
-    if (isNetworkOnline && supabase && !favor.id.startsWith('fav-')) {
+    // Actualización real en Supabase si es UUID remoto
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(favor.id);
+    if (isNetworkOnline && supabase && isUuid) {
       supabase
         .from('muro_solidario')
         .update({ estado: 'recibido' })
@@ -265,6 +296,7 @@ export const SolidaridadScreen = () => {
 
     const newFav: SolidaridadFavor = {
       id: `fav-${Date.now()}`,
+      ownerId: currentUser.id,
       type: newCategory,
       categoria: newCategory,
       badgeTag: categoryLabels[newCategory] || 'Solidaridad',
@@ -276,7 +308,7 @@ export const SolidaridadScreen = () => {
       location: `${currentUser.calle} ${currentUser.numero} (${currentUser.sector})`,
       phone: currentUser.phone,
       actionButtonText: 'Pedir apoyo',
-      iconName: 'wrench',
+      iconName: getIconForCategory(newCategory),
       estado: 'disponible',
       donorBadgeLevel: dynamicBadgeLevel,
     };
@@ -286,17 +318,8 @@ export const SolidaridadScreen = () => {
     addCustomFavor(newFav);
     addFavorCompleted();
 
-    // 2. Persistencia en SQLite local (Directa y Cola Offline)
-    saveLocalFavorToSQLite(newFav);
-    await saveToOfflineQueue({
-      id: newFav.id,
-      type: 'SOLIDARIDAD_FAVOR',
-      title: newFav.title,
-      category: newFav.categoria,
-      author: currentUser.name,
-      address: newFav.location,
-      timestamp: Date.now(),
-    });
+    // 2. Persistencia en SQLite local (local_favores, sin contaminar la cola de emergencias SOS)
+    await saveLocalFavorToSQLite(newFav);
 
     // 3. Persistencia en Supabase
     if (isNetworkOnline && supabase) {
@@ -314,7 +337,7 @@ export const SolidaridadScreen = () => {
     showToast(
       isNetworkOnline
         ? '¡Publicado en el Muro Solidario y sincronizado en Supabase (+1 favor)!'
-        : '📡 Publicado localmente en SQLite. Se sincronizará al conectar.'
+        : '📡 Publicado localmente en SQLite. Se guardó en tu dispositivo.'
     );
 
     setIsCreateModalOpen(false);
@@ -356,11 +379,12 @@ export const SolidaridadScreen = () => {
       description: editDesc.trim() || `${editTitle.trim()}. Disponible para vecinos de la urbanización.`,
       location: editLocation.trim() || `${currentUser.calle} ${currentUser.numero}`,
       phone: editPhone.trim() || editingFavor.phone,
-      iconName: editCategory === 'donacion' ? 'gift' : editCategory === 'acompanamiento' ? 'heart' : 'wrench',
+      iconName: getIconForCategory(editCategory),
       estado: editEstado,
     };
 
     setFavores((prev) => prev.map((f) => (f.id === updatedFavor.id ? updatedFavor : f)));
+    updateCustomFavor(updatedFavor);
     setIsEditModalOpen(false);
     setEditingFavor(null);
     showToast('✓ Publicación solidaria actualizada');
@@ -388,7 +412,37 @@ export const SolidaridadScreen = () => {
     }
   };
 
+  const executeDeleteFavor = async (favor: SolidaridadFavor) => {
+    // 1. Quitar de React state y Mapa
+    setFavores((prev) => prev.filter((f) => f.id !== favor.id));
+    removeCustomFavor(favor.id);
+    showToast('✓ Publicación eliminada del muro');
+
+    // 2. Eliminar de SQLite y registrar en deleted_records
+    await deleteFavorFromSQLite(favor.id);
+
+    // 3. Eliminar de Supabase si corresponde
+    const isFavUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(favor.id);
+    if (supabase && isFavUuid) {
+      try {
+        await supabase.from('muro_solidario').delete().eq('id', favor.id);
+      } catch (err) {
+        console.warn('Error al eliminar favor en Supabase:', err);
+      }
+    }
+  };
+
   const handleDeleteFavor = (favor: SolidaridadFavor) => {
+    if (Platform.OS === 'web') {
+      const confirmed =
+        typeof window !== 'undefined' &&
+        window.confirm(`¿Deseas eliminar "${favor.title}" del Muro Solidario?`);
+      if (confirmed) {
+        executeDeleteFavor(favor);
+      }
+      return;
+    }
+
     Alert.alert(
       'Eliminar Publicación',
       `¿Deseas eliminar "${favor.title}" del Muro Solidario?`,
@@ -397,24 +451,7 @@ export const SolidaridadScreen = () => {
         {
           text: 'Eliminar',
           style: 'destructive',
-          onPress: async () => {
-            // 1. Quitar de React state
-            setFavores((prev) => prev.filter((f) => f.id !== favor.id));
-            showToast('✓ Publicación eliminada del muro');
-
-            // 2. Eliminar de SQLite y registrar en deleted_records
-            await deleteFavorFromSQLite(favor.id);
-
-            // 3. Eliminar de Supabase si corresponde
-            const isFavUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(favor.id);
-            if (supabase && isFavUuid) {
-              try {
-                await supabase.from('muro_solidario').delete().eq('id', favor.id);
-              } catch (err) {
-                console.warn('Error al eliminar favor en Supabase:', err);
-              }
-            }
-          },
+          onPress: () => executeDeleteFavor(favor),
         },
       ]
     );
@@ -422,6 +459,7 @@ export const SolidaridadScreen = () => {
 
   const categories = isCrisisRealActive ? CATEGORIES_CRISIS : CATEGORIES_NORMAL;
   const presets = isCrisisRealActive ? PRESETS_CRISIS : PRESETS_NORMAL;
+  const radiusLabel = proximityRadius >= 1000 ? `${proximityRadius / 1000}km` : `${proximityRadius}m`;
 
   return (
     <ScrollView 
@@ -555,9 +593,20 @@ export const SolidaridadScreen = () => {
           </Text>
         </View>
         <Text style={styles.sectionHeaderCount}>
-          {filteredFavores.length} en radio {proximityRadius}m
+          {filteredFavores.length} en radio {radiusLabel}
         </Text>
       </View>
+
+      {/* Estado vacío si no hay resultados */}
+      {filteredFavores.length === 0 && (
+        <View style={styles.emptyStateBox}>
+          <Ionicons name="heart-outline" size={28} color="#94a3b8" />
+          <Text style={styles.emptyStateTitle}>Sin favores en este filtro</Text>
+          <Text style={styles.emptyStateDesc}>
+            Amplía el radio (2km o 5km) o publica el primer favor en tu sector.
+          </Text>
+        </View>
+      )}
 
       {/* 5. Lista de Favores y Recursos */}
       {filteredFavores.map((favor) => {
@@ -569,8 +618,7 @@ export const SolidaridadScreen = () => {
         const isOwner =
           favor.ownerId === currentUser.id ||
           favor.ownerName === currentUser.name ||
-          favor.phone === currentUser.phone ||
-          favor.id.startsWith('fav-') ||
+          (Boolean(currentUser.phone) && favor.phone === currentUser.phone) ||
           currentUser.role === 'Junta Vecinal';
         const firstName = favor.ownerName.split(' ')[0] || favor.ownerName;
 
@@ -745,6 +793,37 @@ export const SolidaridadScreen = () => {
                   </TouchableOpacity>
                 ))}
               </ScrollView>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Categoría</Text>
+                <View style={styles.catGrid}>
+                  {[
+                    { id: 'prestamo', label: 'Préstamo' },
+                    { id: 'donacion', label: 'Donación' },
+                    { id: 'acompanamiento', label: 'Acompañamiento' },
+                    { id: 'intercambio_habilidades', label: 'Intercambio habilidades' },
+                  ].map((item) => (
+                    <TouchableOpacity
+                      key={item.id}
+                      style={[
+                        styles.modalCatOption,
+                        newCategory === item.id && styles.modalCatOptionActive,
+                      ]}
+                      onPress={() => setNewCategory(item.id as SolidaridadCategory)}
+                      activeOpacity={0.8}
+                    >
+                      <Text
+                        style={[
+                          styles.modalCatText,
+                          newCategory === item.id && styles.modalCatTextActive,
+                        ]}
+                      >
+                        {item.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
 
               <View style={styles.inputGroup}>
                 <Text style={styles.label}>Título o artículo *</Text>
@@ -1568,5 +1647,26 @@ const styles = StyleSheet.create({
     color: '#16a34a',
     fontSize: 12,
     fontWeight: '900',
+  },
+  emptyStateBox: {
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    padding: 24,
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 14,
+  },
+  emptyStateTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#334155',
+  },
+  emptyStateDesc: {
+    fontSize: 12,
+    color: '#64748b',
+    textAlign: 'center',
+    lineHeight: 17,
   },
 });

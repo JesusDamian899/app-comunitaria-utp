@@ -34,7 +34,7 @@ export const AuthScreen = ({ onDemoLogin, onAuthenticated }: AuthScreenProps) =>
   const [sector, setSector] = useState('Sector 2 • Mz. B');
   const [calle, setCalle] = useState('');
   const [numero, setNumero] = useState('');
-  const [rol, setRol] = useState<'Vecino Residente' | 'Junta Vecinal'>('Vecino Residente');
+  const rol: 'Vecino Residente' | 'Junta Vecinal' = 'Vecino Residente';
 
   const handleSubmit = async () => {
     setErrorMsg(null);

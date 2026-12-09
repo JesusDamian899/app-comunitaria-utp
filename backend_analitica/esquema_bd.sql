@@ -203,6 +203,9 @@ ALTER TABLE public.cluster_vulnerabilidad ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Lectura publica perfiles" ON public.perfiles;
 CREATE POLICY "Lectura publica perfiles" ON public.perfiles FOR SELECT USING (true);
 
+DROP POLICY IF EXISTS "Insertar propio perfil" ON public.perfiles;
+CREATE POLICY "Insertar propio perfil" ON public.perfiles FOR INSERT WITH CHECK (auth.uid() = id);
+
 DROP POLICY IF EXISTS "Actualizar propio perfil" ON public.perfiles;
 CREATE POLICY "Actualizar propio perfil" ON public.perfiles FOR UPDATE USING (auth.uid() = id);
 
@@ -211,6 +214,12 @@ CREATE POLICY "Todos pueden ver los oficios" ON public.oficios_locales FOR SELEC
 
 DROP POLICY IF EXISTS "Vecinos pueden insertar sus oficios" ON public.oficios_locales;
 CREATE POLICY "Vecinos pueden insertar sus oficios" ON public.oficios_locales FOR INSERT WITH CHECK (auth.uid() = vecino_id);
+
+DROP POLICY IF EXISTS "Vecinos pueden actualizar sus oficios" ON public.oficios_locales;
+CREATE POLICY "Vecinos pueden actualizar sus oficios" ON public.oficios_locales FOR UPDATE USING (auth.uid() = vecino_id);
+
+DROP POLICY IF EXISTS "Vecinos pueden eliminar sus oficios" ON public.oficios_locales;
+CREATE POLICY "Vecinos pueden eliminar sus oficios" ON public.oficios_locales FOR DELETE USING (auth.uid() = vecino_id);
 
 DROP POLICY IF EXISTS "Lectura publica resenas" ON public.resenas_servicios;
 CREATE POLICY "Lectura publica resenas" ON public.resenas_servicios FOR SELECT USING (true);
@@ -223,3 +232,18 @@ CREATE POLICY "Lectura publica muro solidario" ON public.muro_solidario FOR SELE
 
 DROP POLICY IF EXISTS "Insertar en muro solidario" ON public.muro_solidario;
 CREATE POLICY "Insertar en muro solidario" ON public.muro_solidario FOR INSERT WITH CHECK (auth.uid() = vecino_id);
+
+DROP POLICY IF EXISTS "Actualizar en muro solidario" ON public.muro_solidario;
+CREATE POLICY "Actualizar en muro solidario" ON public.muro_solidario FOR UPDATE USING (auth.uid() = vecino_id OR auth.role() = 'authenticated');
+
+DROP POLICY IF EXISTS "Eliminar en muro solidario" ON public.muro_solidario;
+CREATE POLICY "Eliminar en muro solidario" ON public.muro_solidario FOR DELETE USING (auth.uid() = vecino_id);
+
+DROP POLICY IF EXISTS "Lectura alertas emergencia" ON public.alertas_emergencia;
+CREATE POLICY "Lectura alertas emergencia" ON public.alertas_emergencia FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Insertar alertas emergencia" ON public.alertas_emergencia;
+CREATE POLICY "Insertar alertas emergencia" ON public.alertas_emergencia FOR INSERT WITH CHECK (auth.uid() = vecino_id OR vecino_id IS NULL);
+
+DROP POLICY IF EXISTS "Lectura clusters vulnerabilidad" ON public.cluster_vulnerabilidad;
+CREATE POLICY "Lectura clusters vulnerabilidad" ON public.cluster_vulnerabilidad FOR SELECT USING (true);

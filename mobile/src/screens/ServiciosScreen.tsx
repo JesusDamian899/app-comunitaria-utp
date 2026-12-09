@@ -60,7 +60,15 @@ const SERVICE_PRESETS = [
 ];
 
 export const ServiciosScreen = () => {
-  const { showToast, isCrisisRealActive, proximityRadius, isNetworkOnline, addCustomService } = useApp();
+  const {
+    showToast,
+    isCrisisRealActive,
+    proximityRadius,
+    isNetworkOnline,
+    addCustomService,
+    updateCustomService,
+    removeCustomService,
+  } = useApp();
   const { currentUser } = useAuth();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -109,7 +117,7 @@ export const ServiciosScreen = () => {
       let localSaved: ServiceProvider[] = [];
       try {
         localSaved = (await getLocalServicesFromSQLite()).filter((s) => !deletedIds.has(s.id));
-        if (localSaved.length > 0 && isMounted) {
+        if (isMounted) {
           setProviders((prev) => {
             const rawList = [...localSaved, ...prev];
             const unique: ServiceProvider[] = [];
@@ -134,27 +142,39 @@ export const ServiciosScreen = () => {
       // 2. Consulta remota en Supabase
       if (supabase) {
         try {
-          const { data } = await supabase.from('oficios_locales').select('*');
+          const { data } = await supabase
+            .from('oficios_locales')
+            .select('*, perfiles(nombre, telefono, calle, numero, sector, avatar_url)');
           if (data && data.length > 0 && isMounted) {
             const dbProviders: ServiceProvider[] = data
               .filter((d: any) => !deletedIds.has(d.id))
-              .map((d: any) => ({
-                id: d.id,
-                name: d.rol_oficio || 'Vecino Especialista',
-                experience: d.experiencia || 'Vecino del barrio',
-                role: d.rol_oficio || 'Servicio Local',
-                location: 'Sector 2 • Mz. B (Urb. Las Palmeras)',
-                avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
-                recommendationsCount: d.recomendaciones || 5,
-                specialtyDetails: d.descripcion || 'Servicio calificado en la urbanización.',
-                category: d.categoria || 'mantenimiento_hogar',
-                tipoActividad: d.tipo_actividad || 'oficio',
-                colegiatura: d.colegiatura,
-                verified: Boolean(d.verificado),
-                servicePin: d.service_pin || '3150',
-                phone: '955432109',
-                reviews: [],
-              }));
+              .map((d: any) => {
+                const perfil = Array.isArray(d.perfiles) ? d.perfiles[0] : d.perfiles;
+                const providerName = perfil?.nombre || d.rol_oficio || 'Vecino Especialista';
+                const providerLocation = perfil?.calle
+                  ? `${perfil.calle} ${perfil.numero || ''} (${perfil.sector || 'Sector 2'})`.trim()
+                  : 'Sector 2 • Mz. B (Urb. Las Palmeras)';
+                return {
+                  id: d.id,
+                  ownerId: d.vecino_id || undefined,
+                  name: providerName,
+                  experience: d.experiencia || 'Vecino del barrio',
+                  role: d.rol_oficio || 'Servicio Local',
+                  location: providerLocation,
+                  avatarUrl:
+                    perfil?.avatar_url ||
+                    `https://ui-avatars.com/api/?name=${encodeURIComponent(providerName)}&background=1d4ed8&color=fff&bold=true&size=150`,
+                  recommendationsCount: d.recomendaciones ?? 0,
+                  specialtyDetails: d.descripcion || 'Servicio calificado en la urbanización.',
+                  category: d.categoria || 'mantenimiento_hogar',
+                  tipoActividad: d.tipo_actividad || 'oficio',
+                  colegiatura: d.colegiatura || undefined,
+                  verified: Boolean(d.verificado),
+                  servicePin: d.service_pin || '3150',
+                  phone: perfil?.telefono || '955432109',
+                  reviews: [],
+                };
+              });
 
             setProviders((prev) => {
               const rawList = [...dbProviders, ...prev];
@@ -196,11 +216,12 @@ export const ServiciosScreen = () => {
           p.role.toLowerCase().includes(q) ||
           p.specialtyDetails.toLowerCase().includes(q);
 
-        // Filtro por radios de proximidad (500m Sector 2, 2km Sector 1 y 2, 5km Todos)
+        // Filtro por radios de proximidad (siempre incluye publicaciones propias del vecino a 0m)
         let matchesRadius = true;
-        if (proximityRadius === 500) {
+        const isMine = p.ownerId === currentUser.id || p.name === currentUser.name;
+        if (proximityRadius === 500 && !isMine) {
           matchesRadius = p.location.includes('Mz. B') || p.location.includes('Sauces');
-        } else if (proximityRadius === 2000) {
+        } else if (proximityRadius === 2000 && !isMine) {
           matchesRadius = !p.location.includes('Sector 3');
         }
 
@@ -220,7 +241,7 @@ export const ServiciosScreen = () => {
         if (bTop !== aTop) return bTop - aTop;
         return b.recommendationsCount - a.recommendationsCount;
       });
-  }, [providers, searchQuery, selectedCategory, proximityRadius, isCrisisRealActive]);
+  }, [providers, searchQuery, selectedCategory, proximityRadius, isCrisisRealActive, currentUser.id, currentUser.name]);
 
   const handleOpenWhatsapp = (provider: ServiceProvider) => {
     const cleanPhone = provider.phone.replace(/\D/g, '');
@@ -251,30 +272,39 @@ export const ServiciosScreen = () => {
     }
 
     const delta = thumbsRating === 'up' ? 1 : -1;
+    const nextCount = Math.max(0, recommendingProvider.recommendationsCount + delta);
+    const newReview = {
+      id: `rev-${Date.now()}`,
+      author: currentUser.name,
+      unit: `${currentUser.calle} ${currentUser.numero}`,
+      comment: selectedComment || 'Servicio validado con PIN vecinal.',
+      rating: thumbsRating === 'up' ? 5 : 2,
+    };
 
     setProviders((prev) =>
       prev.map((p) =>
         p.id === recommendingProvider.id
           ? {
               ...p,
-              recommendationsCount: Math.max(0, p.recommendationsCount + delta),
+              recommendationsCount: nextCount,
+              reviews: [newReview, ...(p.reviews || [])],
             }
           : p
       )
     );
 
     // Persistencia offline en SQLite local
-    updateServiceInSQLite(
-      recommendingProvider.id,
-      Math.max(0, recommendingProvider.recommendationsCount + delta)
-    );
+    updateServiceInSQLite(recommendingProvider.id, nextCount, newReview);
 
     // Persistencia en Supabase
-    if (isNetworkOnline && supabase && !recommendingProvider.id.startsWith('prov-')) {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      recommendingProvider.id
+    );
+    if (isNetworkOnline && supabase && isUuid) {
       supabase
         .from('oficios_locales')
         .update({
-          recomendaciones: Math.max(0, recommendingProvider.recommendationsCount + delta),
+          recomendaciones: nextCount,
         })
         .eq('id', recommendingProvider.id)
         .then(() => {});
@@ -286,14 +316,18 @@ export const ServiciosScreen = () => {
         direccion_cliente: `${currentUser.calle} ${currentUser.numero}`,
         tipo_voto: thumbsRating === 'up' ? 'positivo' : 'negativo',
         estrellas: thumbsRating === 'up' ? 5 : 2,
-        comentario: selectedComment || 'Servicio validado con PIN vecinal.',
+        comentario: newReview.comment,
       }).then(() => {});
     }
 
     setRatedMap((prev) => ({ ...prev, [recommendingProvider.id]: true }));
     setContactedMap((prev) => ({ ...prev, [recommendingProvider.id]: false }));
 
-    showToast('¡Visto Bueno vecinal registrado con éxito (+1 punto de confianza)!');
+    showToast(
+      thumbsRating === 'up'
+        ? '¡Visto Bueno vecinal registrado con éxito (+1 punto de confianza)!'
+        : 'Calificación registrada. Gracias por ayudar a mantener la transparencia del barrio.'
+    );
     setRecommendingProvider(null);
     setInputPin('');
     setPinVerified(false);
@@ -305,7 +339,7 @@ export const ServiciosScreen = () => {
     setNewTitle(p.title);
     setNewDesc(p.desc);
     setNewTarifa(p.tarifa);
-    setSelectedCategory(p.cat);
+    setNewCategory(p.cat);
     showToast(`Plantilla "${p.label}" cargada en 1 clic`);
   };
 
@@ -326,6 +360,7 @@ export const ServiciosScreen = () => {
 
     const nuevoServicio: ServiceProvider = {
       id: `prov-${Date.now()}`,
+      ownerId: currentUser.id,
       name: currentUser.name,
       experience: 'Vecino activo',
       role: newTitle.trim(),
@@ -420,6 +455,7 @@ export const ServiciosScreen = () => {
     };
 
     setProviders((prev) => prev.map((p) => (p.id === updatedService.id ? updatedService : p)));
+    updateCustomService(updatedService);
     setIsEditModalOpen(false);
     setEditingService(null);
     showToast('✓ Servicio actualizado con éxito');
@@ -448,7 +484,37 @@ export const ServiciosScreen = () => {
     }
   };
 
+  const executeDeleteService = async (service: ServiceProvider) => {
+    // 1. Actualizar vista React y Mapa
+    setProviders((prev) => prev.filter((p) => p.id !== service.id));
+    removeCustomService(service.id);
+    showToast('✓ Servicio eliminado del directorio');
+
+    // 2. Eliminar de SQLite y registrar en deleted_records
+    await deleteServiceFromSQLite(service.id);
+
+    // 3. Eliminar de Supabase si corresponde
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(service.id);
+    if (supabase && isUuid) {
+      try {
+        await supabase.from('oficios_locales').delete().eq('id', service.id);
+      } catch (err) {
+        console.warn('Error al eliminar oficio en Supabase:', err);
+      }
+    }
+  };
+
   const handleDeleteService = (service: ServiceProvider) => {
+    if (Platform.OS === 'web') {
+      const confirmed =
+        typeof window !== 'undefined' &&
+        window.confirm(`¿Deseas eliminar "${service.role}" del directorio vecinal?`);
+      if (confirmed) {
+        executeDeleteService(service);
+      }
+      return;
+    }
+
     Alert.alert(
       'Eliminar Servicio',
       `¿Deseas eliminar "${service.role}" del directorio vecinal?`,
@@ -457,30 +523,14 @@ export const ServiciosScreen = () => {
         {
           text: 'Eliminar',
           style: 'destructive',
-          onPress: async () => {
-            // 1. Actualizar vista React
-            setProviders((prev) => prev.filter((p) => p.id !== service.id));
-            showToast('✓ Servicio eliminado del directorio');
-
-            // 2. Eliminar de SQLite y registrar en deleted_records
-            await deleteServiceFromSQLite(service.id);
-
-            // 3. Eliminar de Supabase si corresponde
-            const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(service.id);
-            if (supabase && isUuid) {
-              try {
-                await supabase.from('oficios_locales').delete().eq('id', service.id);
-              } catch (err) {
-                console.warn('Error al eliminar oficio en Supabase:', err);
-              }
-            }
-          },
+          onPress: () => executeDeleteService(service),
         },
       ]
     );
   };
 
   const categories = isCrisisRealActive ? CATEGORIES_CRISIS : CATEGORIES_NORMAL;
+  const radiusLabel = proximityRadius >= 1000 ? `${proximityRadius / 1000}km` : `${proximityRadius}m`;
 
   return (
     <ScrollView 
@@ -603,9 +653,20 @@ export const ServiciosScreen = () => {
           </Text>
         </View>
         <Text style={styles.sectionHeaderCount}>
-          {filteredProviders.length} en radio {proximityRadius}m
+          {filteredProviders.length} en radio {radiusLabel}
         </Text>
       </View>
+
+      {/* Estado vacío si no hay resultados */}
+      {filteredProviders.length === 0 && (
+        <View style={styles.emptyStateBox}>
+          <Ionicons name="search-outline" size={28} color="#94a3b8" />
+          <Text style={styles.emptyStateTitle}>Sin servicios en este filtro</Text>
+          <Text style={styles.emptyStateDesc}>
+            Prueba ampliar el radio de búsqueda (2km o 5km) o limpiar la categoría.
+          </Text>
+        </View>
+      )}
 
       {/* Directorio de Proveedores */}
       {filteredProviders.map((provider) => {
@@ -618,8 +679,7 @@ export const ServiciosScreen = () => {
         const isOwner =
           provider.ownerId === currentUser.id ||
           provider.name === currentUser.name ||
-          provider.phone === currentUser.phone ||
-          provider.id.startsWith('prov-') ||
+          (Boolean(currentUser.phone) && provider.phone === currentUser.phone) ||
           currentUser.role === 'Junta Vecinal';
 
         return (
@@ -798,7 +858,11 @@ export const ServiciosScreen = () => {
                 </Text>
                 <TextInput
                   style={styles.pinInput}
-                  placeholder={`Ej: ${recommendingProvider?.servicePin || '3150'}`}
+                  placeholder={
+                    recommendingProvider && ['prov-1', 'prov-2', 'prov-3'].includes(recommendingProvider.id)
+                      ? `PIN Demo: ${recommendingProvider.servicePin}`
+                      : 'Ingresa el PIN de 4 dígitos'
+                  }
                   placeholderTextColor="#94a3b8"
                   keyboardType="numeric"
                   maxLength={4}
@@ -898,6 +962,20 @@ export const ServiciosScreen = () => {
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
+              <Text style={styles.presetSectionLabel}>⚡ Plantillas Rápidas (1 toque para llenar):</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.presetScroll}>
+                {SERVICE_PRESETS.map((p, idx) => (
+                  <TouchableOpacity
+                    key={idx}
+                    style={styles.presetChip}
+                    onPress={() => applyPreset(p)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.presetChipText}>{p.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
               <Text style={styles.inputLabel}>1. Tipo de Actividad</Text>
               <View style={styles.tipoRow}>
                 <TouchableOpacity
@@ -2013,5 +2091,26 @@ const styles = StyleSheet.create({
     color: '#92400e',
     fontWeight: '600',
     lineHeight: 15,
+  },
+  emptyStateBox: {
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    padding: 24,
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 14,
+  },
+  emptyStateTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#334155',
+  },
+  emptyStateDesc: {
+    fontSize: 12,
+    color: '#64748b',
+    textAlign: 'center',
+    lineHeight: 17,
   },
 });

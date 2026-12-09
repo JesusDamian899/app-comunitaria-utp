@@ -10,7 +10,6 @@ export const TopHeader = () => {
   const radiusRef = useRef<any>(null);
   const {
     isCrisisRealActive,
-    openSos,
     isTutorialOpen,
     openTutorial,
     closeTutorial,

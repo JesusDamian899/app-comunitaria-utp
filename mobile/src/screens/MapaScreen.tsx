@@ -3,9 +3,21 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { CrisisMap } from '../components/CrisisMap';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../components/AuthGuard';
 
 export const MapaScreen = () => {
-  const { proximityRadius, setProximityRadius, isNetworkOnline, isCrisisRealActive, toggleCrisisRealMode } = useApp();
+  const {
+    proximityRadius,
+    setProximityRadius,
+    isNetworkOnline,
+    isCrisisRealActive,
+    customServices,
+    customFavores,
+  } = useApp();
+  const { currentUser } = useAuth();
+
+  const totalOficios = 5 + customServices.length;
+  const totalFavores = 3 + customFavores.length;
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer}>
@@ -26,7 +38,7 @@ export const MapaScreen = () => {
                 : 'Mapa de Economía Barrial y Solidaridad'}
             </Text>
             <Text style={styles.subTitle}>
-              Urb. Las Palmeras · {isNetworkOnline ? '🟢 GPS y Base de Datos Sincronizados' : '📡 Modo Local Offline'}
+              {currentUser.urbanizacion} · {isNetworkOnline ? '🟢 GPS y Base de Datos Sincronizados' : '📡 Modo Local Offline'}
             </Text>
           </View>
         </View>
@@ -79,20 +91,20 @@ export const MapaScreen = () => {
             </View>
             <View style={styles.metricItem}>
               <Ionicons name="warning" size={16} color="#f59e0b" />
-              <Text style={styles.metricVal}>1</Text>
-              <Text style={styles.metricName}>Clúster IA</Text>
+              <Text style={styles.metricVal}>2</Text>
+              <Text style={styles.metricName}>Clústeres IA</Text>
             </View>
           </View>
         ) : (
           <View style={styles.metricsRow}>
             <View style={styles.metricItem}>
               <Ionicons name="construct" size={16} color="#2563eb" />
-              <Text style={styles.metricVal}>5</Text>
+              <Text style={styles.metricVal}>{totalOficios}</Text>
               <Text style={styles.metricName}>Oficios</Text>
             </View>
             <View style={styles.metricItem}>
               <Ionicons name="gift" size={16} color="#059669" />
-              <Text style={styles.metricVal}>3</Text>
+              <Text style={styles.metricVal}>{totalFavores}</Text>
               <Text style={styles.metricName}>Favores</Text>
             </View>
             <View style={styles.metricItem}>
