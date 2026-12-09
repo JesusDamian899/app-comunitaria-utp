@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { View, StyleSheet, Platform, Dimensions } from 'react-native';
+import { View, StyleSheet, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -18,23 +18,34 @@ import { MapaScreen } from './src/screens/MapaScreen';
 import { SolidaridadScreen } from './src/screens/SolidaridadScreen';
 import { PerfilScreen } from './src/screens/PerfilScreen';
 import { AuthGuard } from './src/components/AuthGuard';
+import { useOfflineSync } from './src/hooks/useOfflineSync';
 
-  
-
-  
 const Tab = createBottomTabNavigator();
 
 function MainNavigator() {
   const insets = useSafeAreaInsets();
-  const { registerTutorialTarget } = useApp();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const { registerTutorialTarget, isNetworkOnline, showToast } = useApp();
+  const { offlineQueue, syncOfflineData } = useOfflineSync();
   const bottomBarPadding = insets.bottom > 0 ? insets.bottom : 8;
   const bottomBarHeight = 56 + bottomBarPadding;
 
   useEffect(() => {
-    const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-    const tabWidth = SCREEN_WIDTH / 5;
+    if (isNetworkOnline && offlineQueue.length > 0) {
+      syncOfflineData(true).then((synced) => {
+        if (synced > 0) {
+          showToast(
+            `✓ ${synced} ${synced === 1 ? 'alerta offline sincronizada' : 'alertas offline sincronizadas'} con PostGIS`
+          );
+        }
+      });
+    }
+  }, [isNetworkOnline, offlineQueue.length, syncOfflineData]);
+
+  useEffect(() => {
+    const tabWidth = screenWidth / 5;
     // Bajamos 6px la posición Y y aumentamos la altura a 52px para dar margen perfecto al texto inferior
-    const tabY = SCREEN_HEIGHT - bottomBarHeight + 8;
+    const tabY = screenHeight - bottomBarHeight + 8;
     const tabH = 52;
 
     registerTutorialTarget('step-servicios', {
@@ -63,7 +74,7 @@ function MainNavigator() {
       borderRadius: 14,
       shape: 'rect',
     });
-  }, [bottomBarHeight]);
+  }, [bottomBarHeight, screenWidth, screenHeight]);
 
   return (
     <View style={styles.mainContainer}>

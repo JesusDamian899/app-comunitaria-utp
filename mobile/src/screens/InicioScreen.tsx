@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity } from 'react-native';
 import { FontAwesome5, Ionicons, MaterialIcons } from '@expo/vector-icons';
-import { CURRENT_USER, MOCK_TOP_VECINOS_DEL_MES, MOCK_CONVOCATORIA, MOCK_MANTENIMIENTO, MOCK_ACTA } from '../mock/data';
+import { MOCK_TOP_VECINOS_DEL_MES, MOCK_CONVOCATORIA, MOCK_MANTENIMIENTO, MOCK_ACTA } from '../mock/data';
 import { CommunityBadge } from '../components/CommunityBadge';
 import { CrisisMap } from '../components/CrisisMap';
 import { AvisoModal } from '../components/AvisoModal';
@@ -9,6 +9,11 @@ import { useApp } from '../context/AppContext';
 import { useAuth } from '../components/AuthGuard';
 import { useOfflineSync } from '../hooks/useOfflineSync';
 import { useGeolocation } from '../hooks/useGeolocation';
+
+const MESES_ES = [
+  'ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO',
+  'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE',
+];
 
 export const InicioScreen = ({ navigation }: any) => {
   const {
@@ -22,13 +27,14 @@ export const InicioScreen = ({ navigation }: any) => {
     setUserSafetyStatus,
     openAvisoModal,
     customAvisos,
-    isNetworkOnline,
+    removeCustomAviso,
   } = useApp();
   const { currentUser } = useAuth();
   const { saveToOfflineQueue } = useOfflineSync();
   const { requestLocation } = useGeolocation();
 
-  const firstName = (currentUser?.name || CURRENT_USER.name).split(' ')[0];
+  const firstName = (currentUser?.name || 'Vecino').split(' ')[0];
+  const currentMonthLabel = MESES_ES[new Date().getMonth()] || 'MES ACTUAL';
 
   const first = MOCK_TOP_VECINOS_DEL_MES.find((v) => v.position === 1);
   const second = MOCK_TOP_VECINOS_DEL_MES.find((v) => v.position === 2);
@@ -40,6 +46,7 @@ export const InicioScreen = ({ navigation }: any) => {
     await saveToOfflineQueue({
       id: `safety-${Date.now()}`,
       type: status === 'safe' ? 'SAFE' : 'RESCUE',
+      userId: currentUser.id,
       author: currentUser.name,
       address: `${currentUser.calle} ${currentUser.numero}`,
       latitude: coords?.latitude ?? -11.8675,
@@ -70,7 +77,7 @@ export const InicioScreen = ({ navigation }: any) => {
               <Text style={styles.crisisHeaderTitle}>TABLERO DE CRISIS COMUNITARIA</Text>
             </View>
             <Text style={styles.crisisHeaderSubtitle}>
-              Urbanización Las Palmeras • Múltiples manzanas en emergencia
+              {currentUser.urbanizacion} • Múltiples manzanas en emergencia
             </Text>
             <TouchableOpacity
               style={styles.crisisRestoreBtn}
@@ -113,7 +120,7 @@ export const InicioScreen = ({ navigation }: any) => {
             </View>
           </View>
 
-          {/* Mapa de Crisis y Recursos (Fase 4 react-native-maps) */}
+          {/* Mapa de Crisis y Recursos */}
           <View style={styles.mapCard}>
             <View style={styles.mapCardHeader}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -147,22 +154,39 @@ export const InicioScreen = ({ navigation }: any) => {
           </View>
 
           {/* Avisos Publicados Recientemente por Vecinos */}
-          {customAvisos.map((aviso) => (
-            <View key={aviso.id} style={styles.customAvisoCard}>
-              <View style={styles.customAvisoHeader}>
-                <View style={styles.customAvisoTag}>
-                  <Ionicons name="megaphone" size={12} color="#1d4ed8" />
-                  <Text style={styles.customAvisoTagText}>{aviso.category}</Text>
+          {customAvisos.map((aviso) => {
+            const canDeleteAviso =
+              aviso.authorId === currentUser.id ||
+              aviso.authorName === currentUser.name ||
+              currentUser.role === 'Junta Vecinal';
+            return (
+              <View key={aviso.id} style={styles.customAvisoCard}>
+                <View style={styles.customAvisoHeader}>
+                  <View style={styles.customAvisoTag}>
+                    <Ionicons name="megaphone" size={12} color="#1d4ed8" />
+                    <Text style={styles.customAvisoTagText}>{aviso.category}</Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Text style={styles.customAvisoTime}>{aviso.timeAgo}</Text>
+                    {canDeleteAviso && (
+                      <TouchableOpacity
+                        onPress={() => removeCustomAviso(aviso.id)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        accessibilityLabel="Eliminar aviso"
+                      >
+                        <Ionicons name="trash-outline" size={15} color="#dc2626" />
+                      </TouchableOpacity>
+                    )}
+                  </View>
                 </View>
-                <Text style={styles.customAvisoTime}>{aviso.timeAgo}</Text>
+                <Text style={styles.customAvisoTitle}>{aviso.title}</Text>
+                <Text style={styles.customAvisoDesc}>{aviso.description}</Text>
+                <Text style={styles.customAvisoAuthor}>
+                  Por {aviso.authorName} ({aviso.authorRole})
+                </Text>
               </View>
-              <Text style={styles.customAvisoTitle}>{aviso.title}</Text>
-              <Text style={styles.customAvisoDesc}>{aviso.description}</Text>
-              <Text style={styles.customAvisoAuthor}>
-                Por {aviso.authorName} ({aviso.authorRole})
-              </Text>
-            </View>
-          ))}
+            );
+          })}
 
           {/* Acceso Rápido al Mapa Interactivo Comunitario */}
           <TouchableOpacity 
@@ -195,7 +219,7 @@ export const InicioScreen = ({ navigation }: any) => {
                 </View>
               </View>
               <View style={styles.mesBadge}>
-                <Text style={styles.mesBadgeText}>OCTUBRE</Text>
+                <Text style={styles.mesBadgeText}>{currentMonthLabel}</Text>
               </View>
             </View>
 

@@ -4,7 +4,16 @@
 node_modules/
 dist/
 dist-ssr/
+web-build/
+.expo/
 *.local
+*.apk
+*.aab
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
 
 # Logs
 logs/

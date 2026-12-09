@@ -146,9 +146,16 @@ export const AuthGuard = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const handleDemoLogin = async () => {
-    // Restauramos los datos originales de Carlos Mendoza
-    Object.assign(CURRENT_USER, DEMO_USER_BACKUP);
-    setCurrentUser({ ...DEMO_USER_BACKUP });
+    const savedFavores = await getSQLiteKeyValue<number>(
+      'demo_favores_count',
+      DEMO_USER_BACKUP.favoresCount ?? 7
+    );
+    const demoProfile: UserProfile = {
+      ...DEMO_USER_BACKUP,
+      favoresCount: savedFavores,
+    };
+    Object.assign(CURRENT_USER, demoProfile);
+    setCurrentUser(demoProfile);
     setIsAuthenticated(true);
     await setSQLiteKeyValue('is_demo_authenticated', true);
   };
@@ -170,7 +177,9 @@ export const AuthGuard = ({ children }: { children: ReactNode }) => {
       const nextFavores = (prev.favoresCount ?? 1) + 1;
       const updated = { ...prev, favoresCount: nextFavores };
       Object.assign(CURRENT_USER, updated);
-      if (supabase && prev.id !== 'usr-1') {
+      if (prev.id === 'usr-1') {
+        setSQLiteKeyValue('demo_favores_count', nextFavores);
+      } else if (supabase) {
         supabase
           .from('perfiles')
           .update({ favores_realizados: nextFavores })

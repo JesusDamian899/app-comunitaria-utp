@@ -1,9 +1,10 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import type { NavigationTab, ServiceProvider, SolidaridadFavor } from '../types';
 import { getSQLiteKeyValue, setSQLiteKeyValue } from '../lib/sqliteDatabase';
 
 export interface CustomAviso {
   id: string;
+  authorId?: string;
   authorName: string;
   authorRole: string;
   category: string;
@@ -52,22 +53,27 @@ interface AppContextType {
   proximityRadius: 500 | 2000 | 5000;
   setProximityRadius: (radius: 500 | 2000 | 5000) => void;
 
-  // Estado de Red (Simulación Online / Offline para Demostración al Jurado)
+  // Estado de Red (Simulación Online / Offline para Demostración)
   isNetworkOnline: boolean;
   toggleNetworkOnline: () => void;
 
-  // Avisos Vecinales Funcionales (Evitar placeholders "en preparación")
+  // Avisos Vecinales Funcionales
   isAvisoModalOpen: boolean;
   openAvisoModal: () => void;
   closeAvisoModal: () => void;
   customAvisos: CustomAviso[];
   addCustomAviso: (aviso: Omit<CustomAviso, 'id' | 'timeAgo'>) => void;
+  removeCustomAviso: (id: string) => void;
 
   // Servicios y Favores dinámicos en tiempo real para el Mapa
   customServices: ServiceProvider[];
   addCustomService: (service: ServiceProvider) => void;
+  updateCustomService: (service: ServiceProvider) => void;
+  removeCustomService: (id: string) => void;
   customFavores: SolidaridadFavor[];
   addCustomFavor: (favor: SolidaridadFavor) => void;
+  updateCustomFavor: (favor: SolidaridadFavor) => void;
+  removeCustomFavor: (id: string) => void;
 
   // Targets dinámicos para el Tutorial Spotlight
   tutorialTargets: Record<string, TutorialTargetLayout>;
@@ -100,6 +106,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
   // Targets medidos dinámicamente para el Tutorial SVG Spotlight
   const [tutorialTargets, setTutorialTargets] = useState<Record<string, TutorialTargetLayout>>({});
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const registerTutorialTarget = (id: string, layout: TutorialTargetLayout) => {
     setTutorialTargets((prev) => ({
@@ -109,11 +116,27 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const addCustomService = (service: ServiceProvider) => {
-    setCustomServices((prev) => [service, ...prev]);
+    setCustomServices((prev) => [service, ...prev.filter((s) => s.id !== service.id)]);
+  };
+
+  const updateCustomService = (service: ServiceProvider) => {
+    setCustomServices((prev) => prev.map((s) => (s.id === service.id ? service : s)));
+  };
+
+  const removeCustomService = (id: string) => {
+    setCustomServices((prev) => prev.filter((s) => s.id !== id));
   };
 
   const addCustomFavor = (favor: SolidaridadFavor) => {
-    setCustomFavores((prev) => [favor, ...prev]);
+    setCustomFavores((prev) => [favor, ...prev.filter((f) => f.id !== favor.id)]);
+  };
+
+  const updateCustomFavor = (favor: SolidaridadFavor) => {
+    setCustomFavores((prev) => prev.map((f) => (f.id === favor.id ? favor : f)));
+  };
+
+  const removeCustomFavor = (id: string) => {
+    setCustomFavores((prev) => prev.filter((f) => f.id !== id));
   };
 
   // Carga inicial de persistencia SQLite / AsyncStorage
@@ -121,12 +144,20 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     let isMounted = true;
     (async () => {
       try {
-        const [savedAttendance, savedAttendees, savedCrisis, savedSafety, savedSos] = await Promise.all([
+        const [
+          savedAttendance,
+          savedAttendees,
+          savedCrisis,
+          savedSafety,
+          savedSos,
+          savedAvisos,
+        ] = await Promise.all([
           getSQLiteKeyValue<boolean>('asamblea_asistencia_confirmada', false),
           getSQLiteKeyValue<number>('asamblea_asistentes_count', 32),
           getSQLiteKeyValue<boolean>('crisis_real_activa', false),
           getSQLiteKeyValue<'none' | 'safe' | 'needs_rescue'>('user_safety_status', 'none'),
           getSQLiteKeyValue<boolean>('sos_alerta_enviada', false),
+          getSQLiteKeyValue<CustomAviso[]>('custom_avisos', []),
         ]);
         if (isMounted) {
           setHasConfirmedAttendance(savedAttendance);
@@ -134,6 +165,9 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
           setIsCrisisRealActive(savedCrisis);
           setUserSafetyStatus(savedSafety);
           setIsSosAlertSent(savedSos);
+          if (Array.isArray(savedAvisos)) {
+            setCustomAvisos(savedAvisos);
+          }
         }
       } catch (e) {
         console.warn('Error cargando estados clave-valor:', e);
@@ -141,13 +175,20 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     })();
     return () => {
       isMounted = false;
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
     };
   }, []);
 
   const showToast = (msg: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
     setToastMessage(msg);
-    setTimeout(() => {
+    toastTimerRef.current = setTimeout(() => {
       setToastMessage((prev) => (prev === msg ? null : prev));
+      toastTimerRef.current = null;
     }, 3500);
   };
 
@@ -178,8 +219,21 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       id: `aviso-${Date.now()}`,
       timeAgo: 'Hace un momento',
     };
-    setCustomAvisos((prev) => [nuevo, ...prev]);
+    setCustomAvisos((prev) => {
+      const updated = [nuevo, ...prev];
+      setSQLiteKeyValue('custom_avisos', updated);
+      return updated;
+    });
     showToast('✓ Aviso vecinal publicado en la comunidad');
+  };
+
+  const removeCustomAviso = (id: string) => {
+    setCustomAvisos((prev) => {
+      const updated = prev.filter((a) => a.id !== id);
+      setSQLiteKeyValue('custom_avisos', updated);
+      return updated;
+    });
+    showToast('✓ Aviso eliminado');
   };
 
   const toggleSosAlert = () => {
@@ -220,7 +274,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setHasConfirmedAttendance((prev) => {
       const next = !prev;
       setAttendeesCount((c) => {
-        const nextCount = next ? c + 1 : c - 1;
+        const nextCount = next ? c + 1 : Math.max(0, c - 1);
         setSQLiteKeyValue('asamblea_asistentes_count', nextCount);
         return nextCount;
       });
@@ -262,10 +316,15 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         closeAvisoModal,
         customAvisos,
         addCustomAviso,
+        removeCustomAviso,
         customServices,
         addCustomService,
+        updateCustomService,
+        removeCustomService,
         customFavores,
         addCustomFavor,
+        updateCustomFavor,
+        removeCustomFavor,
         tutorialTargets,
         registerTutorialTarget,
       }}

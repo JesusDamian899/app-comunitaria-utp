@@ -224,7 +224,7 @@ export const PerfilScreen = () => {
          </View>
          <View>
            <Text style={{ fontSize: 13, fontWeight: '800', color: '#1e3a8a' }}>Tutorial: ¿Cómo funciona la app?</Text>
-           <Text style={{ fontSize: 11, color: '#2563eb', fontWeight: '500' }}>Ver guía interactiva en 3 pasos</Text>
+           <Text style={{ fontSize: 11, color: '#2563eb', fontWeight: '500' }}>Ver guía interactiva en 5 pasos</Text>
          </View>
        </View>
        <Ionicons name="chevron-forward" size={18} color="#2563eb" />

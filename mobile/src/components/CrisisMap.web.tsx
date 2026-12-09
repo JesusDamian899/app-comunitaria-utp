@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { StyleSheet, Text, View, ScrollView, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { CURRENT_USER } from '../mock/data';
 import { useApp } from '../context/AppContext';
+import { useAuth } from './AuthGuard';
 
 // Puntos georreferenciados para el DÍA A DÍA (Economía Local y Cadena de Favores)
 const COMMUNITY_ITEMS = [
@@ -68,10 +68,16 @@ const TYPE_COLORS: Record<string, string> = {
 
 export const CrisisMap = () => {
   const { isCrisisRealActive, toggleCrisisRealMode, customServices, customFavores } = useApp();
+  const { currentUser } = useAuth();
   const [activeFilter, setActiveFilter] = useState<string>('all');
   const [selectedItem, setSelectedItem] = useState<AnyMapItem | null>(null);
 
-  const canViewVulnerableLocations = CURRENT_USER.role === 'Junta Vecinal';
+  useEffect(() => {
+    setActiveFilter('all');
+    setSelectedItem(null);
+  }, [isCrisisRealActive]);
+
+  const canViewVulnerableLocations = currentUser.role === 'Junta Vecinal';
 
   // Convertir servicios y favores publicados dinámicamente en pines interactivos
   const dynamicServiceItems: AnyMapItem[] = (customServices || []).map((s, idx) => ({
@@ -119,6 +125,10 @@ export const CrisisMap = () => {
       (activeFilter === 'all' || item.type === activeFilter)
   );
 
+  const markerLat = selectedItem ? selectedItem.latitude : -11.8675;
+  const markerLon = selectedItem ? selectedItem.longitude : -77.0754;
+  const osmSrc = `https://www.openstreetmap.org/export/embed.html?bbox=-77.0850%2C-11.8750%2C-77.0650%2C-11.8600&layer=mapnik&marker=${markerLat}%2C${markerLon}`;
+
   return (
     <View style={[styles.container, isCrisisRealActive && styles.containerCrisis]}>
       {/* Encabezado */}
@@ -137,7 +147,7 @@ export const CrisisMap = () => {
               : 'Mapa Comunitario · Economía y Solidaridad (Web)'}
           </Text>
           <Text style={styles.subtitle}>
-            Urb. Las Palmeras · {isCrisisRealActive ? 'Vista Táctica de Rescate' : 'Oficios locales y favores activos'}
+            {currentUser.urbanizacion} · {isCrisisRealActive ? 'Vista Táctica de Rescate' : 'Oficios locales y favores activos'}
           </Text>
         </View>
 
@@ -193,7 +203,7 @@ export const CrisisMap = () => {
           height="100%"
           style={{ border: 0 }}
           loading="lazy"
-          src="https://www.openstreetmap.org/export/embed.html?bbox=-77.0850%2C-11.8750%2C-77.0650%2C-11.8600&layer=mapnik&marker=-11.8675%2C-77.0754"
+          src={osmSrc}
         />
         <View pointerEvents="none" style={styles.mapBadge}>
           <View style={[styles.liveDot, isCrisisRealActive ? styles.dotCrisis : styles.dotNormal]} />
